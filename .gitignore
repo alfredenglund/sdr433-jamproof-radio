@@ -1,0 +1,9 @@
+# Docs
+docs/
+
+# VS Code
+.vscode/
+
+# Python bytecode cache
+__pycache__/
+*.py[cod]
