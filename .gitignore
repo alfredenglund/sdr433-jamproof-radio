@@ -1,9 +1,5 @@
-# Docs
 docs/
-
-# VS Code
 .vscode/
-
-# Python bytecode cache
 __pycache__/
+.pytest_cache/
 *.py[cod]
