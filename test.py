@@ -122,12 +122,21 @@ def frame_samples(data=b"hello world"):
 
 def test_findpreamble_detects_a_real_frame():
     _, samples = frame_samples()
-    assert findPreamble(samples) is True or findPreamble(samples)  # truthy
+    pos = findPreamble(samples)
+    assert pos is not None and pos < PREAMBLE_SAMPLES
+
+
+def test_findpreamble_finds_a_frame_later_in_the_capture():
+    # Like a real capture: silence, then the frame starting at sample 4000.
+    _, samples = frame_samples()
+    capture = np.concatenate([np.zeros(4000, complex), samples])
+    pos = findPreamble(capture)
+    assert pos is not None and 4000 <= pos < 4000 + PREAMBLE_SAMPLES
 
 
 def test_findpreamble_rejects_noise():
     noise = add_noise(np.zeros(4000, dtype=complex), snr_db=0)
-    assert not findPreamble(noise)
+    assert findPreamble(noise) is None
 
 
 def test_frequency_offset_is_near_zero_without_offset():
@@ -149,3 +158,48 @@ def test_full_modem_roundtrip_recovers_frame():
     start  = findSync(samples, offset)
     body   = np.packbits(demodulate(samples)[start:]).tobytes()
     assert FromBytes(body) == frame
+
+
+# ---------------------------------------------------------------- crypto ----
+import os
+import crypto
+
+
+def test_crypto_roundtrip():
+    text = b"hello over the air"
+    assert crypto.decrypt(crypto.encrypt(text)) == text
+
+
+def test_crypto_adds_28_bytes():
+    assert len(crypto.encrypt(b"x" * 50)) == 50 + 28
+
+
+def test_crypto_nonce_is_fresh_each_time():
+    a, b = crypto.encrypt(b"same"), crypto.encrypt(b"same")
+    assert a[:12] != b[:12] and a != b
+
+
+@pytest.mark.parametrize("pos", [0, 12, -1])   # nonce, ciphertext, tag
+def test_crypto_rejects_a_flipped_bit(pos):
+    blob = bytearray(crypto.encrypt(b"do not tamper"))
+    blob[pos] ^= 0x01
+    assert crypto.decrypt(bytes(blob)) is None
+
+
+def test_crypto_rejects_wrong_key(monkeypatch):
+    blob = crypto.encrypt(b"secret")
+    monkeypatch.setattr(crypto, "KEY", os.urandom(16))
+    assert crypto.decrypt(blob) is None
+
+
+def test_crypto_rejects_short_input():
+    assert crypto.decrypt(b"") is None
+    assert crypto.decrypt(b"x" * 27) is None
+
+
+def test_crypto_through_fragment_and_reassembly():
+    text = b"a chat message long enough to need several frames " * 3
+    frames = [FromBytes(ToBytes(f)[len(PREAMBLE) + len(SYNC):])
+              for f in Fragment(crypto.encrypt(text))]
+    assert len(frames) > 1
+    assert crypto.decrypt(b"".join(f.payload for f in frames)) == text

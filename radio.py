@@ -6,12 +6,12 @@ BOX_B_SERIAL = "db6254401f105137"  # node B
 DATA_CH   = 0                      # voltage0 = TX1 / RX1  (data)
 JAMMER_CH = 1                      # voltage1 = TX2 / RX2  (jammer, over cable)
 
-SAFE_TX_GAIN = -30                 # low, well clear of clipping at the RX
+SAFE_TX_GAIN = -47                 # ~-40 dBm out, then 13-14 dB attenuators per cable; RX damage limit ~+2.5 dBm
 
 BAND_LO_HZ   = 433_050_000
 BAND_HI_HZ   = 434_790_000
 BAND_CENTER  = (BAND_LO_HZ + BAND_HI_HZ) // 2     # 433.92 MHz
-SAMPLE_RATE  = 2_500_000          # 2.5 MS/s -> 69 channels of 25 kHz
+SAMPLE_RATE  = 2_400_000          # 2.4 MS/s -> integer /50 down to the 48 kHz modem
 RF_BANDWIDTH = 2_000_000          # pass the 1.74 MHz band, reject the rest
 LO_HZ        = BAND_CENTER
 

@@ -1,12 +1,12 @@
 from frame import FromBytes, Frame, ToBytes
 
-
 def await_ack(seq):
     return 1
 
 def send_ack(seq):
-    return 1
-
+    ack = Frame(seq, 1, 0, b"")
+    transmit(ToBytes(ack))
+    
 def transmit(bytes):
     return 1
 
