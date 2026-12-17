@@ -1,0 +1,10 @@
+Fatal: program compiled against libxml 20 using libxml 2
+Fatal: program compiled against libxml 20 using libxml 2
+Warning: program compiled against libxml 2090 using older 209
+Fatal: program compiled against libxml 20 using libxml 2
+Fatal: program compiled against libxml 20 using libxml 2
+Warning: program compiled against libxml 2090 using older 209
+Exception ignored in: <function Buffer.__del__ at 0x000002C02925B880>
+Traceback (most recent call last):
+  File "C:\Users\alfre\AppData\Local\Programs\Python\Python312\Lib\site-packages\iio.py", line 995, in __del__
+OSError: exception: access violation writing 0x0000000000000024

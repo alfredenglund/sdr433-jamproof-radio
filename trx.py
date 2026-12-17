@@ -10,6 +10,7 @@ import radio
 import modem
 import chat
 import crypto
+import jammer
 from frame import Frame, Fragment, ToBytes, FromBytes
 
 LO_HZ        = radio.LO_HZ          # 433.92 MHz, centre of the 433 SRD band
@@ -48,14 +49,8 @@ radio_lock = threading.Lock()
 
 
 def transmit(wire):
-    """Modulate a wire frame and push it out of the radio (one-shot).
-
-    Sent on BOTH TX channels: like the RX side, the AD9361 comes up with its
-    TX channel indices randomly swapped per open (measured: index 0 reached
-    the cabled TX1 port in only half the runs), so only sending on both
-    guarantees it leaves through TX1. Terminate the unused TX2 port.
-    """
     iq   = modem.modulate(_bits_of(wire))        # 48 kHz complex baseband
+    iq   = jammer.add_gwn(iq, jammer.JAM_DB)     # simulated jammer (does nothing when JAM_DB is None)
     up   = resample_poly(iq, RESAMPLE, 1)        # -> 2.4 MS/s (anti-imaging filtered)
     samples = (up * TX_SCALE).astype(np.complex64)
 
@@ -72,16 +67,6 @@ _rx_tail   = [np.zeros(0, np.complex64) for _ in RX_CHANNELS]
 
 
 def capture():
-    """Grab one block from BOTH RX channels and bring each down to 48 kHz.
-
-    Returns a list, one 48 kHz array per channel. Both are captured because
-    the AD9361 comes up with its two RX channels randomly swapped on each
-    open (measured: the data cable lands on rx0 or rx1, coin flip per run),
-    so a fixed "data channel" index only works half the time.
-
-    The end of the previous block is glued on the front, so a frame that
-    straddles two rx() blocks still shows up whole in the second one.
-    """
     with radio_lock:
         sdr.rx_enabled_channels = RX_CHANNELS
         sdr.rx_buffer_size      = RX_BUFSIZE
@@ -95,7 +80,6 @@ def capture():
 
 
 def _decode(iq):
-    """Preamble -> offset -> sync -> body bytes for one channel, or None."""
     pos = modem.findPreamble(iq)                 # sample where the preamble was seen
     if pos is None:
         return None
@@ -108,10 +92,6 @@ def _decode(iq):
 
 
 def receive_bytes(tries=None):
-    """Keep capturing until a preamble shows up, then decode that frame.
-
-    Gives up and returns None after `tries` captures (default RX_TRIES).
-    """
     if tries is None:
         tries = RX_TRIES
 
@@ -148,7 +128,7 @@ def setup(name):
     for ch in (0, 1):
         setattr(sdr, f"gain_control_mode_chan{ch}", "manual")
         setattr(sdr, f"rx_hardwaregain_chan{ch}", RX_GAIN_DB)
-        setattr(sdr, f"tx_hardwaregain_chan{ch}", TX_GAIN_DB)
+        setattr(sdr, f"tx_hardwaregain_chan{ch}", TX_GAIN_DB + jammer.gain_boost_db(jammer.JAM_DB))
 
     sdr._rxadc.set_kernel_buffers_count(RX_KERNEL_BUFFERS)   # before the first rx() creates the buffer
     return sdr, node
@@ -236,10 +216,23 @@ def receive():
 def main():
     parser = argparse.ArgumentParser(description="433 MHz transceiver node")
     parser.add_argument("node", choices=NODES.keys(), help="which box this is: A or B")
+    parser.add_argument("--test", action="store_true", help="link test instead of chat (linktest.py)")
+    parser.add_argument("--jam", type=float, nargs="+", help="test sender: J/S levels to sweep, dB")
+    parser.add_argument("--snr", type=float, nargs="+", help="test sender: signal steps to sweep, dB below normal (0, -12, ...)")
+    parser.add_argument("-n", type=int, default=100, help="test frames per level")
     args = parser.parse_args()
 
     global sdr, node
     sdr, node = setup(args.node)
+
+    if args.test:
+        import sys, linktest
+        me = sys.modules[__name__]        # this module, so linktest sees the opened radio
+        if args.jam or args.snr:
+            linktest.transmitter(me, "jam" if args.jam else "snr", args.jam or args.snr, args.n)
+        else:
+            linktest.receiver(me)
+        return
 
     def chat_send(data):
         if not send(Fragment(crypto.encrypt(data))):
